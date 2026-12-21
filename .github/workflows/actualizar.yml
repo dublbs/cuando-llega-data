@@ -1,0 +1,40 @@
+name: Actualizar datos de Red
+
+on:
+  schedule:
+    - cron: "17 9 * * 1"   # cada lunes, revisa si Red publicó un GTFS nuevo
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Buscar el GTFS vigente en DTPM
+        id: gtfs
+        run: |
+          url=$(curl -sL https://www.dtpm.cl/index.php/noticias/gtfs-vigente | grep -oE '/descargas/gtfs/[^"]+\.zip' | head -1)
+          test -n "$url"
+          echo "url=https://www.dtpm.cl$url" >> "$GITHUB_OUTPUT"
+
+      - name: Descargar y procesar
+        run: |
+          curl -sL "${{ steps.gtfs.outputs.url }}" -o gtfs.zip
+          rm -rf data
+          python build.py gtfs.zip data
+
+      - name: Guardar si cambió
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || git commit -m "Datos de Red $(cat data/meta.json | python -c 'import json,sys;print(json.load(sys.stdin)["version"])')"
+          git push
