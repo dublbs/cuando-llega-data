@@ -8,6 +8,7 @@ Genera
     salida/meta.json            versión del GTFS y tamaño de zona
     salida/index.json           en qué zona está cada paradero
     salida/routes.json          color, nombre y frecuencias de cada recorrido
+    salida/metro.json           estaciones de metro (nombre y coordenadas)
     salida/zones/<y>_<x>.json   paraderos de la zona, sus recorridos y los trazados cercanos
 """
 import csv, io, json, math, os, sys, zipfile
@@ -87,6 +88,18 @@ def main(src, out):
         stops[s["stop_id"]] = {"id": s["stop_id"], "n": name.replace(" / esq. ", " esq. ").strip(),
                                "la": round(float(s["stop_lat"]), 6), "lo": round(float(s["stop_lon"]), 6)}
 
+    # estaciones de metro: en el GTFS son las paradas de tipo estación (location_type 1) sin padre
+    metro = [{"n": s["stop_name"].strip(), "la": round(float(s["stop_lat"]), 5), "lo": round(float(s["stop_lon"]), 5)}
+             for s in read(z, "stops.txt")
+             if s["location_type"] == "1" and not s["parent_station"] and s["stop_lat"]]
+
+    # un viaje representativo por trazado, para saber en qué orden paran los paraderos
+    rep = {}
+    for tid, (_, _, sh, _, _) in trips.items():
+        rep.setdefault(sh, tid)
+    rep_trips = set(rep.values())
+    seq = defaultdict(list)
+
     # qué recorrido, sentido y trazado pasa por cada paradero
     serves = defaultdict(set)
     for st in read(z, "stop_times.txt"):
@@ -94,6 +107,30 @@ def main(src, out):
         if sid in stops:
             r, d, sh, head, _ = trips[st["trip_id"]]
             serves[sid].add((r, d, sh, head))
+            if st["trip_id"] in rep_trips:
+                seq[st["trip_id"]].append((int(st["stop_sequence"]), sid))
+
+    # paraderos a menos de 300 m de una estación, y cuántas paradas faltan para llegar a cada una
+    near = {}
+    for sid, s in stops.items():
+        best = min(range(len(metro)), key=lambda i: math.hypot((metro[i]["la"] - s["la"]) * 111320,
+                                                                (metro[i]["lo"] - s["lo"]) * 92700))
+        d = math.hypot((metro[best]["la"] - s["la"]) * 111320, (metro[best]["lo"] - s["lo"]) * 92700)
+        if d < 300:
+            near[sid] = best
+    ahead = {}   # (trazado, paradero) -> [[estación, paradas]]
+    for sh, tid in rep.items():
+        order = [sid for _, sid in sorted(seq.get(tid, []))]
+        for i, sid in enumerate(order):
+            found = []
+            for j in range(i + 1, len(order)):
+                m = near.get(order[j])
+                if m is not None and m not in [f[0] for f in found]:
+                    found.append([m, j - i])
+                    if len(found) == 3:
+                        break
+            if found:
+                ahead[(sh, sid)] = found
 
     shapes = defaultdict(list)
     for p in read(z, "shapes.txt"):
@@ -104,7 +141,8 @@ def main(src, out):
     zones = defaultdict(list)
     for sid, s in stops.items():
         if sid in serves:
-            s["r"] = sorted([{"r": r, "d": d, "s": sh, "h": h} for r, d, sh, h in serves[sid]],
+            s["r"] = sorted([{"r": r, "d": d, "s": sh, "h": h, **({"m": ahead[(sh, sid)]} if (sh, sid) in ahead else {})}
+                             for r, d, sh, h in serves[sid]],
                             key=lambda x: (x["r"], x["d"]))
             zones[zkey(s["la"], s["lo"])].append(s)
 
@@ -139,6 +177,8 @@ def main(src, out):
         json.dump(index, f, separators=(",", ":"))
     with open(os.path.join(out, "routes.json"), "w") as f:
         json.dump(routes, f, separators=(",", ":"), ensure_ascii=False)
+    with open(os.path.join(out, "metro.json"), "w") as f:
+        json.dump(metro, f, separators=(",", ":"), ensure_ascii=False)
     with open(os.path.join(out, "meta.json"), "w") as f:
         json.dump({"version": feed.get("feed_version"), "start": feed.get("feed_start_date"),
                    "end": feed.get("feed_end_date"), "zone": ZONE, "zones": len(sizes)}, f)
