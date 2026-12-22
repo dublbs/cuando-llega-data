@@ -1,0 +1,36 @@
+name: Actualizar calles
+
+on:
+  schedule:
+    - cron: "43 8 3 * *"   # el día 3 de cada mes
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Descargar calles de OpenStreetMap y cortarlas en hexágonos
+        run: |
+          pip install osmium
+          curl -sSfL https://download.bbbike.org/osm/bbbike/Santiago/Santiago.osm.pbf -o santiago.osm.pbf
+          python calles.py santiago.osm.pbf data/zones calles_nuevas
+          test "$(ls calles_nuevas | wc -l)" -gt 300   # si la descarga vino mala, se queda con las anteriores
+          rm -rf calles && mv calles_nuevas calles
+
+      - name: Guardar si cambió
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add calles
+          git diff --cached --quiet || git commit -m "Calles de OpenStreetMap $(date +%Y-%m)"
+          git pull --rebase
+          git push

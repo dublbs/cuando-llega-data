@@ -31,3 +31,9 @@ python build.py GTFS.zip data
 ```
 
 El GTFS se baja desde la página de DTPM, en https://www.dtpm.cl/index.php/noticias/gtfs-vigente
+
+## Calles
+
+`calles/` tiene las calles de Santiago cortadas en celdas hexagonales con `calles.py`. Se renuevan solas cada mes.
+
+Datos de calles © colaboradores de [OpenStreetMap](https://www.openstreetmap.org/copyright), licencia ODbL. El archivo base viene de [BBBike](https://download.bbbike.org/osm/).
