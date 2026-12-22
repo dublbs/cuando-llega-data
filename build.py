@@ -9,6 +9,7 @@ Genera
     salida/index.json           en qué zona está cada paradero
     salida/routes.json          color, nombre y frecuencias de cada recorrido
     salida/metro.json           estaciones de metro (nombre y coordenadas)
+    salida/shapes/<id>.json     cada trazado completo
     salida/zones/<y>_<x>.json   paraderos de la zona, sus recorridos y los trazados cercanos
 """
 import csv, io, json, math, os, sys, zipfile
@@ -36,9 +37,10 @@ def simplify(pts, tol=0.00002):
     dx, dy = b[0] - a[0], b[1] - a[1]
     n = math.hypot(dx, dy) or 1e-12
     far, idx = -1, 0
+    loop = dx == 0 and dy == 0   # recorrido circular: parte y termina en el mismo punto
     for i in range(1, len(pts) - 1):
         p = pts[i]
-        d = abs(dy * (p[0] - a[0]) - dx * (p[1] - a[1])) / n
+        d = math.hypot(p[0] - a[0], p[1] - a[1]) if loop else abs(dy * (p[0] - a[0]) - dx * (p[1] - a[1])) / n
         if d > far:
             far, idx = d, i
     if far <= tol:
@@ -137,6 +139,12 @@ def main(src, out):
         shapes[p["shape_id"]].append((int(p["shape_pt_sequence"]), float(p["shape_pt_lat"]), float(p["shape_pt_lon"])))
     for k in shapes:
         shapes[k] = [(round(a, 5), round(b, 5)) for a, b in simplify([(a, b) for _, a, b in sorted(shapes[k])])]
+
+    # cada trazado completo en su archivo, para dibujar el camino de una micro sin unir pedazos
+    os.makedirs(os.path.join(out, "shapes"), exist_ok=True)
+    for k, pts in shapes.items():
+        with open(os.path.join(out, "shapes", k + ".json"), "w") as f:
+            json.dump(pts, f, separators=(",", ":"))
 
     zones = defaultdict(list)
     for sid, s in stops.items():
